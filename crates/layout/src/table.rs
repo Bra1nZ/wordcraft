@@ -1642,8 +1642,9 @@ mod width_tests {
         assert_eq!(grid, [25.0, 40.0]);
     }
 
-    #[test]
-    fn rows_outrank_grid_total() {
+    /// The table of [`rows_outrank_grid_total`] before its fixed-table check: three complete
+    /// point-width rows that agree on every edge and a width that matches their total (400).
+    fn row_widths_table() -> Table {
         let mut table = Table::new(3, 4, 400.0);
         let rows = [vec![(4, 400.0)], vec![(2, 150.0), (1, 200.0), (1, 50.0)], vec![(1, 60.0), (1, 90.0), (2, 250.0)]];
         for (row, widths) in table.rows.iter_mut().zip(rows) {
@@ -1655,6 +1656,12 @@ mod width_tests {
         }
         table.grid = vec![100.0, 200.0, 250.0, 100.0];
         table.props.width = Some(400.0);
+        table
+    }
+
+    #[test]
+    fn rows_outrank_grid_total() {
+        let mut table = row_widths_table();
         let mut grid = table.grid.clone();
 
         apply_cell_widths(&table, &mut grid);
@@ -1664,6 +1671,42 @@ mod width_tests {
         grid.copy_from_slice(&table.grid);
         apply_cell_widths(&table, &mut grid);
         assert_eq!(grid, [100.0, 200.0, 250.0, 100.0], "a fixed table keeps its grid");
+    }
+
+    /// Only complete rows are trusted: one that starts or ends off the grid (`gridBefore` /
+    /// `gridAfter`) leaves the old path to keep the stale grid, as before the rule.
+    #[test]
+    fn a_row_off_the_grid_keeps_the_stale_grid() {
+        for off_the_grid in [(|row: &mut Row| row.props.grid_before = 1) as fn(&mut Row), |row: &mut Row| row.props.grid_after = 1] {
+            let mut table = Table::new(3, 4, 400.0);
+            // Four widths that reach 400 and agree on every edge: the rule would take them if the
+            // row were complete, but it starts (or ends) a grid column outside them.
+            for row in &mut table.rows {
+                for (cell, width) in row.cells.iter_mut().zip([60.0, 90.0, 200.0, 50.0]) {
+                    cell.props.span = 1;
+                    cell.props.width = Some(width);
+                }
+            }
+            table.grid = vec![100.0, 200.0, 250.0, 100.0];
+            table.props.width = Some(400.0);
+            off_the_grid(&mut table.rows[1]);
+            let mut grid = table.grid.clone();
+            apply_cell_widths(&table, &mut grid);
+            assert_eq!(grid, table.grid, "a row with gridBefore/gridAfter is refused");
+        }
+    }
+
+    /// Rows that disagree on a column edge are not the complete rows the rule reads widths
+    /// from: the totals still match (400), but the middle edge moves, so the old path keeps the
+    /// stale grid rather than pick one row's edges.
+    #[test]
+    fn rows_that_disagree_on_an_edge_keep_the_stale_grid() {
+        let mut table = row_widths_table();
+        table.rows[2].cells[1].props.width = Some(100.0);
+        table.rows[2].cells[2].props.width = Some(240.0);
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, table.grid, "rows that disagree on an edge are refused");
     }
 
     #[test]
